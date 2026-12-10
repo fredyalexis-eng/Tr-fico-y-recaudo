@@ -1,87 +1,51 @@
-# TollCast — Estimación interactiva del recaudo por peaje
+# TollCast — Proyección econométrica y simulación del recaudo por peaje y concesión
 
-Aplicación **HTML + JavaScript** (sin dependencias ni build) para **estimar el recaudo de cada
-estación de peaje de Colombia y el total del sistema**, usando los datos mensuales de la
-Agencia Nacional de Infraestructura (ANI), Operación Estadística de Tráfico y Recaudo (OETR).
+Aplicación web **HTML + CSS + JavaScript ES Modules** (sin dependencias de ejecución ni *build*) para **estimar y simular el tráfico y recaudo de las 163 estaciones de peaje, las 60 concesiones ANI y el total del sistema carretero de Colombia**, actualizada con el último boletín oficial de la Agencia Nacional de Infraestructura (**ANI – OETR, ene 2014 – sep 2026**).
 
-* **Entrenamiento:** los **primeros 10 años** (ene-2014 → dic-2023, 120 meses).
-* **Prueba:** los **últimos años** (ene-2024 → ago-2026, 32 meses).
-* **Resumen estadístico** de las 163 estaciones (acumulado, promedio, mediana, cuartiles,
-  volatilidad, CAGR, estacionalidad, valores atípicos…).
-* **Botón de reporte** que genera un documento de análisis para el peaje seleccionado,
-  imprimible como PDF o descargable como HTML.
+* **Entrenamiento y backtest honesto:** primeros 10 años (**ene 2014 → dic 2023**, 120 meses) vs. prueba fuera de muestra (**ene 2024 → sep 2026**, 33 meses) sobre **8 modelos candidatos**.
+* **Motor econométrico v2 (`estructural_local`):** regresión log-lineal robusta (Huber) con tendencia local ponderada + corrección de sesgo **Duan's smearing** + descomposición **Tráfico × Tarifa** + indexación contractual **IPC enero = 6,6 %** (**MAPE mediano 11,28 %**, **WMAPE 0,46 %**, **R² = 0,773**).
+* **Seguimiento del último informe (*Forecast vs. Actual*):** auditoría automática del pronóstico emitido con corte **ago 2026** frente al cierre observado de **sep 2026** (**MAPE mediano 6,08 %** vs. 9,71 % en v1; cobertura empírica P10–P90 de **77,3 %**).
+* **Bandas probabilísticas P10 / P50 / P90**, **Pesos corrientes vs. constantes (base sep 2026)**, **descomposición exacta de Shapley (Efecto Tráfico vs. Efecto Tarifa)** y **simulador «What-if»** con impacto inmediato en estación, concesión y total nacional.
 
 ## Ver en línea (GitHub Pages)
 
-El sitio se publica automáticamente en **https://fredyalexis-eng.github.io/Tr-fico-y-recaudo/**
-cada vez que cambia algo en `web/` (workflow `.github/workflows/pages.yml`).
-
-Para activarlo en un repositorio recién creado: **Settings → Pages → Source: GitHub Actions**
-(el propio workflow intenta habilitarlo con `enablement: true`).
+El sitio se publica automáticamente en **https://fredyalexis-eng.github.io/Tr-fico-y-recaudo/** cada vez que cambia `web/` (workflow `.github/workflows/pages.yml`).
 
 ## Inicio rápido
 
 ```bash
-# 1) servidor local (recomendado)
+# 1) Servidor local (recomendado)
 python3 serve.py                # abre http://localhost:8000
 
-# 2) o simplemente abra web/index.html en el navegador
+# 2) O abra directamente web/index.html en el navegador (usa web/js/data.js en file://)
 ```
 
-Si actualiza el archivo de Excel, regenere los datos (requiere `pandas` y `openpyxl`):
+Para incorporar un nuevo boletín Excel de la OETR–ANI, colóquelo en la raíz del proyecto y ejecute:
 
 ```bash
 pip install --break-system-packages pandas openpyxl
 python3 tools/build_data.py
 ```
 
-## Contenido
+## Módulos de la aplicación
 
 | Pestaña | Qué encuentra |
 |---|---|
-| **Panorama** | KPIs del sistema, serie mensual 2014–2026 con tendencia ajustada, recaudo anual, top 15 peajes, recaudo por departamento, concentración (HHI) y composición vehicular. |
-| **Estimación** | Selección de peaje, horizonte (6–24 meses), modelo, crecimiento y base de estimación. Pronóstico mensual, validación contra lo observado, resumen estadístico, estacionalidad y **estimación del total del sistema**. |
-| **Peajes** | Tabla ordenable/filtrable con el **resumen estadístico de las 163 estaciones**. |
-| **Validación** | Entrenamiento con 10 años vs prueba 2024–2026, comparación de 5 modelos, error por año, desempeño por estación y calidad de datos. |
-| **Reporte** | Botón *Generar reporte del peaje*: 8 secciones con resumen ejecutivo, perfil, estadísticos, evolución, estacionalidad, estimación, validación y recomendaciones. |
+| **Panorama** | Selector global de **Pesos corrientes / constantes**, tarjeta **Seguimiento del último informe (Ago → Sep 2026)**, serie mensual 2014–2026 con tendencia Duan-Huber, recaudo anual, top 15 peajes, 23 departamentos, concentración (HHI), **evasión y exentos Ley 787** y composición vehicular. |
+| **Estimación y Escenarios** | Pronóstico mensual (6–24 meses) con abanico **P10 / P50 / P90**, **descomposición Tráfico × Tarifa**, novedades oficiales OETR, **simulador «What-if»** (IPC enero base 6,6 % + spread tarifario, choque liviano/pesado y suspensión/reactivación de peajes) y total *bottom-up* de las 163 estaciones. |
+| **Concesiones** | Análisis de los **60 proyectos de concesión ANI** (34 vigentes y 26 revertidos/finalizados), con ficha interactiva, abanico P10–P90, carga pesada e indicadores de evasión/exentos. |
+| **Peajes** | Explorador estadístico y operativo de las **163 estaciones** (participación de pesados, fuga tarifaria, CAGR, variación 12m, volatilidad y estado). |
+| **Validación y Seguimiento** | Auditoría **Forecast vs. Actual** por estación, detección de revisiones históricas OETR, tabla comparativa de **8 modelos**, sesgo por año y diagnóstico de calidad de datos. |
+| **Informe Ejecutivo** | Documento de **9 secciones** listo para comité o boletín (PDF / HTML autónomo) con escenarios P10/P50/P90, descomposición Tráfico×Tarifa, indicadores de fuga y diagnóstico. |
 
-## Modelo
-
-Regresión **log-lineal robusta** (mínimos cuadrados reponderados de Huber) por estación:
-
-```
-log(recaudo_t) = a + b·t + Σ c_k·1[mes = k]
-```
-
-Seleccionada por menor error mediano fuera de muestra frente a otros cuatro modelos.
-En el período de prueba: **MAPE mediano 11,8 %**, **WMAPE 0,5 %** y **R² 0,72** para el total
-del sistema. Detalle metodológico completo en [`docs/MODELO.md`](docs/MODELO.md).
-
-## Pruebas
+## Pruebas y verificación
 
 ```bash
-node tools/validate_models.mjs   # coherencia del motor y del backtest
-npm install jsdom esbuild
-node tools/test_app.mjs          # interfaz: 4 pestañas, interacciones y reporte
+node tools/validate_models.mjs   # coherencia de datos, backtest de 8 modelos, P10<=P50<=P90, Shapley y What-if
+npm install --no-save jsdom esbuild
+node tools/test_app.mjs          # 53 pruebas integrales de renderizado, moneda, simulador, CSV y reporte
 ```
 
-## Estructura
+Detalle metodológico completo y tabla comparativa de modelos en [`docs/MODELO.md`](docs/MODELO.md).
 
-```
-serve.py                Servidor local
-.github/workflows/pages.yml   Despliegue automático en GitHub Pages
-tools/build_data.py     Excel → web/data.json + web/js/data.js
-tools/validate_models.mjs  Backtest reproducible (Node)
-tools/test_app.mjs      Pruebas de la interfaz (jsdom)
-web/index.html          Interfaz
-web/css/styles.css      Estilos (claro/oscuro, responsive, impresión)
-web/js/forecast.js      Motor estadístico y modelos
-web/js/stats.js         Estadística descriptiva y estacionalidad
-web/js/charts.js        Gráficos SVG interactivos
-web/js/reporte.js       Generador del reporte
-web/js/app.js           Lógica de la interfaz
-docs/MODELO.md          Metodología y resultados
-```
-
-> Los pronósticos son estimaciones estadísticas en pesos corrientes; no constituyen
-> proyecciones oficiales de la ANI.
+> Escenario base con indexación tarifaria por IPC en enero de **6,6 %**. Los pronósticos son estimaciones estadísticas y no comprometen las proyecciones presupuestales oficiales de la ANI.

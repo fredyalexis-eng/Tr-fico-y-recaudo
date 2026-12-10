@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TollCast · Estimación de recaudo por peaje</title>
-<meta name="description" content="Aplicación interactiva para estimar el recaudo de cada estación de peaje de Colombia y el total del sistema. Entrena con los primeros 10 años (2014-2023) y valida con los últimos años.">
+<title>TollCast · Estimación y simulación de recaudo por peaje y concesión</title>
+<meta name="description" content="Aplicación interactiva para estimar y simular el recaudo de las 163 estaciones de peaje y 60 concesiones de Colombia (ANI - OETR). Incluye descomposición Tráfico×Tarifa, bandas P10/P50/P90, seguimiento de boletines y escenarios What-if.">
 <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
@@ -13,20 +13,28 @@
     <span class="brand-mark" aria-hidden="true">₵</span>
     <div>
       <h1>TollCast</h1>
-      <p>Estimación de recaudo por estación de peaje · Colombia</p>
+      <p>Proyección econométrica y simulación de tráfico y recaudo · Colombia</p>
     </div>
   </div>
   <div class="topbar-meta">
     <span id="fuente-corta" class="pill pill-suave"></span>
+    <label class="moneda-switch" for="sel-moneda" title="Cambiar entre pesos corrientes (nominales) y pesos constantes deflactados por IPC">
+      <span>Moneda:</span>
+      <select id="sel-moneda" class="input input-sm">
+        <option value="corrientes" selected>Pesos corrientes</option>
+        <option value="constantes">Pesos constantes (base sep 2026)</option>
+      </select>
+    </label>
     <button id="btn-ayuda" class="btn btn-ghost" type="button">Metodología</button>
   </div>
 </header>
 
 <nav class="tabs" role="tablist">
   <button class="tab is-active" role="tab" aria-selected="true" data-tab="panorama">Panorama</button>
-  <button class="tab" role="tab" aria-selected="false" data-tab="estimacion">Estimación</button>
+  <button class="tab" role="tab" aria-selected="false" data-tab="estimacion">Estimación y Escenarios</button>
+  <button class="tab" role="tab" aria-selected="false" data-tab="proyectos">Concesiones</button>
   <button class="tab" role="tab" aria-selected="false" data-tab="peajes">Peajes</button>
-  <button class="tab" role="tab" aria-selected="false" data-tab="validacion">Validación</button>
+  <button class="tab" role="tab" aria-selected="false" data-tab="validacion">Validación y Seguimiento</button>
 </nav>
 
 <main>
@@ -34,16 +42,18 @@
   <section id="tab-panorama" class="panel is-active" role="tabpanel">
     <div class="kpis" id="kpis-panorama"></div>
 
+    <article class="card card-highlight" id="card-seguimiento-resumen" hidden></article>
+
     <div class="grid grid-panorama">
       <article class="card">
         <header class="card-head">
           <div>
             <h2>Recaudo mensual del sistema</h2>
-            <p class="card-sub">Suma de todas las estaciones con reporte · ene 2014 – ago 2026</p>
+            <p class="card-sub" id="sub-chart-sistema">Suma de todas las estaciones con reporte · ene 2014 – sep 2026</p>
           </div>
           <div class="leyenda">
             <span class="dot dot-real"></span> Observado
-            <span class="dot dot-tend"></span> Tendencia ajustada
+            <span class="dot dot-tend"></span> Tendencia ajustada (Duan-Huber)
           </div>
         </header>
         <div id="chart-sistema" class="chart"></div>
@@ -51,8 +61,10 @@
 
       <article class="card">
         <header class="card-head">
-          <h2>Recaudo por año</h2>
-          <p class="card-sub">2026 corresponde a ene–ago</p>
+          <div>
+            <h2>Recaudo por año</h2>
+            <p class="card-sub" id="sub-chart-anual">2026 corresponde a ene–sep</p>
+          </div>
         </header>
         <div id="chart-anual" class="chart"></div>
       </article>
@@ -61,32 +73,40 @@
     <div class="grid grid-2">
       <article class="card">
         <header class="card-head">
-          <h2>Top 15 peajes por recaudo</h2>
-          <p class="card-sub">Acumulado ene 2014 – ago 2026 · clic para analizar</p>
+          <div>
+            <h2>Top 15 peajes por recaudo</h2>
+            <p class="card-sub">Acumulado histórico · clic para abrir análisis y simulador</p>
+          </div>
         </header>
         <div id="top-peajes"></div>
       </article>
 
       <article class="card">
         <header class="card-head">
-          <h2>Recaudo por departamento</h2>
-          <p class="card-sub">Acumulado del período</p>
+          <div>
+            <h2>Recaudo por departamento</h2>
+            <p class="card-sub">Acumulado del período en seguimiento</p>
+          </div>
         </header>
         <div id="top-departamentos"></div>
       </article>
     </div>
 
-    <div class="grid grid-3">
+    <div class="grid grid-4">
       <article class="card kpi-card">
         <h3>Concentración</h3>
         <div id="card-hhi"></div>
       </article>
       <article class="card kpi-card">
-        <h3>Crecimiento real observado</h3>
+        <h3>Dinámica de crecimiento</h3>
         <div id="card-crecimiento"></div>
       </article>
       <article class="card kpi-card">
-        <h3>Composición vehicular</h3>
+        <h3>Evasión y exentos Ley 787</h3>
+        <div id="card-fuga"></div>
+      </article>
+      <article class="card kpi-card">
+        <h3>Composición vehicular (12m)</h3>
         <div id="card-mix"></div>
       </article>
     </div>
@@ -96,7 +116,7 @@
   <section id="tab-estimacion" class="panel" role="tabpanel">
     <div class="grid grid-sidebar">
       <aside class="card sticky">
-        <h2>Parámetros</h2>
+        <h2>Parámetros del pronóstico</h2>
         <div class="field">
           <label for="sel-peaje">Estación de peaje</label>
           <select id="sel-peaje" class="input"></select>
@@ -112,24 +132,69 @@
           </select>
         </div>
         <div class="field">
-          <label for="sel-modelo">Modelo</label>
+          <label for="sel-modelo">Modelo econométrico</label>
           <select id="sel-modelo" class="input"></select>
           <p class="hint" id="hint-modelo"></p>
         </div>
         <div class="field">
-          <label for="rng-crec">Crecimiento anual a proyectar <output id="out-crec"></output></label>
+          <label for="rng-crec">Crecimiento anual referencia <output id="out-crec"></output></label>
           <input id="rng-crec" class="input" type="range" min="-5" max="20" step="0.5" value="8">
           <div class="range-labels"><span>−5 %</span><span>20 %</span></div>
-          <label class="check"><input type="checkbox" id="chk-auto" checked> Usar crecimiento estimado de los datos</label>
+          <label class="check"><input type="checkbox" id="chk-auto" checked> Usar crecimiento estimado de la serie</label>
         </div>
         <div class="field">
           <label for="sel-base">Base de la estimación</label>
           <select id="sel-base" class="input">
-            <option value="ultimo">Últimos datos · ago 2026</option>
+            <option value="ultimo">Últimos datos · sep 2026</option>
             <option value="entrenamiento">Primeros 10 años · dic 2023</option>
           </select>
           <p class="hint" id="hint-base"></p>
         </div>
+
+        <hr class="sep-form">
+
+        <div class="sim-panel">
+          <div class="sim-head">
+            <h3>Simulador «What-if»</h3>
+            <button id="btn-reset-sim" class="btn-link" type="button" title="Restablecer supuesto base (IPC enero 6,6 %, sin choques)">Base 6,6 %</button>
+          </div>
+          <p class="hint" style="margin-bottom:10px">Evalúa cambios tarifarios, choques de tráfico liviano/pesado y activación o suspensión de peajes.</p>
+
+          <div class="field">
+            <label for="rng-ipc">IPC indexación enero <output id="out-ipc">6,6 %</output></label>
+            <input id="rng-ipc" class="input" type="range" min="0" max="15" step="0.1" value="6.6">
+            <div class="range-labels"><span>0 %</span><span>Base: 6,6 %</span><span>15 %</span></div>
+          </div>
+
+          <div class="field">
+            <label for="rng-spread">Puntos adicionales tarifa <output id="out-spread">0,0 pp</output></label>
+            <input id="rng-spread" class="input" type="range" min="-6" max="8" step="0.5" value="0">
+            <div class="range-labels"><span>−6 pp</span><span>0 pp</span><span>+8 pp</span></div>
+          </div>
+
+          <div class="field">
+            <label for="rng-liviano">Choque tráfico liviano (Cat. I–II) <output id="out-liviano">0 %</output></label>
+            <input id="rng-liviano" class="input" type="range" min="-25" max="25" step="1" value="0">
+            <div class="range-labels"><span>−25 %</span><span>0 %</span><span>+25 %</span></div>
+          </div>
+
+          <div class="field">
+            <label for="rng-pesado">Choque tráfico pesado (Cat. III–VII) <output id="out-pesado">0 %</output></label>
+            <input id="rng-pesado" class="input" type="range" min="-25" max="25" step="1" value="0">
+            <div class="range-labels"><span>−25 %</span><span>0 %</span><span>+25 %</span></div>
+          </div>
+
+          <div class="field">
+            <label for="sel-accion-peaje">Estado simulado de esta estación</label>
+            <select id="sel-accion-peaje" class="input">
+              <option value="normal">Operación actual (según datos)</option>
+              <option value="suspender">Suspender cobro temporalmente ($ 0)</option>
+              <option value="reactivar">Reactivar cobro potencial</option>
+            </select>
+            <div id="lista-overrides" class="overrides-box"></div>
+          </div>
+        </div>
+
         <div class="acciones">
           <button id="btn-estimar" class="btn btn-primary" type="button">Estimar recaudo</button>
           <button id="btn-export-csv" class="btn btn-ghost" type="button">Descargar CSV</button>
@@ -137,6 +202,8 @@
       </aside>
 
       <div class="stack">
+        <article class="card sim-banner" id="sim-impacto"></article>
+
         <article class="card">
           <header class="card-head">
             <div>
@@ -144,16 +211,27 @@
               <p class="card-sub" id="est-sub"></p>
             </div>
             <div class="leyenda">
-            <span class="dot dot-real"></span> Observado
-            <span class="dot dot-tend"></span> Tendencia
-            <span class="dot dot-proy"></span> Pronóstico
-          </div>
-          <span class="pill" id="est-estado"></span>
+              <span class="dot dot-real"></span> Observado
+              <span class="dot dot-tend"></span> Tendencia
+              <span class="dot dot-proy"></span> Base P50 (banda P10–P90)
+            </div>
+            <span class="pill" id="est-estado"></span>
           </header>
           <div class="kpis kpis-inline" id="est-kpis"></div>
+          <div id="est-novedades" hidden></div>
           <div id="est-aviso" hidden></div>
           <div id="chart-estimacion" class="chart"></div>
           <div class="tabla-x"><table class="tabla" id="tabla-estimacion"></table></div>
+        </article>
+
+        <article class="card">
+          <header class="card-head">
+            <div>
+              <h2>Descomposición Tráfico vs. Tarifa e indicadores de fuga</h2>
+              <p class="card-sub">Separación exacta (Shapley) del crecimiento proyectado y perfil livianos/pesados, evasión y exentos Ley 787</p>
+            </div>
+          </header>
+          <div id="est-descomposicion"></div>
         </article>
 
         <article class="card">
@@ -180,7 +258,7 @@
           <div class="grid grid-2">
             <dl class="stats" id="est-stats"></dl>
             <div>
-              <h3 class="mini-title">Estacionalidad (base 100)</h3>
+              <h3 class="mini-title">Estacionalidad (base 1,00)</h3>
               <div id="chart-estacional" class="chart"></div>
               <h3 class="mini-title">Recaudo por año</h3>
               <div id="chart-peaje-anual" class="chart"></div>
@@ -190,8 +268,8 @@
 
         <article class="card card-report">
           <div>
-            <h2>Reporte de análisis</h2>
-            <p class="card-sub">Documento con estadísticas, pronóstico, validación y diagnóstico de la estación seleccionada.</p>
+            <h2>Informe ejecutivo para comité / boletín</h2>
+            <p class="card-sub">Documento completo con escenarios P10/P50/P90, descomposición Tráfico×Tarifa, validación, evasión y diagnóstico.</p>
           </div>
           <div class="acciones">
             <button id="btn-reporte" class="btn btn-primary btn-lg" type="button">Generar reporte del peaje</button>
@@ -205,7 +283,7 @@
       <header class="card-head">
         <div>
           <h2>Estimación del total del sistema</h2>
-          <p class="card-sub">Suma de las 163 estaciones aplicando el mismo modelo y horizonte</p>
+          <p class="card-sub">Suma bottom-up de las 163 estaciones con abanico probabilístico P10–P90 y escenario activo</p>
         </div>
         <div class="acciones acciones-inline">
           <button id="btn-csv-total" class="btn btn-ghost" type="button">Descargar totales</button>
@@ -219,13 +297,41 @@
     </article>
   </section>
 
+  <!-- ═══════════════════════════ CONCESIONES ═════════════════════════════ -->
+  <section id="tab-proyectos" class="panel" role="tabpanel">
+    <div class="kpis" id="kpis-proyectos"></div>
+
+    <article class="card" id="ficha-proyecto"></article>
+
+    <article class="card">
+      <header class="card-head">
+        <div>
+          <h2>Análisis por Proyecto / Concesión ANI</h2>
+          <p class="card-sub">60 contratos históricos y vigentes · clic en una concesión para ver su serie, proyección P10–P90, peajes e indicadores de fuga</p>
+        </div>
+        <div class="acciones acciones-inline">
+          <input id="buscar-proyecto" class="input" type="search" placeholder="Buscar concesión o departamento…">
+          <select id="filtro-estado-proy" class="input">
+            <option value="todos">Todos los proyectos (60)</option>
+            <option value="activos">En seguimiento activo (34)</option>
+            <option value="inactivos">Revertidos / finalizados (26)</option>
+          </select>
+          <button id="btn-csv-proyectos" class="btn btn-ghost" type="button">CSV</button>
+        </div>
+      </header>
+      <div class="tabla-scroll tabla-alta">
+        <table class="tabla tabla-sortable tabla-responsive" id="tabla-proyectos"></table>
+      </div>
+    </article>
+  </section>
+
   <!-- ══════════════════════════════ PEAJES ════════════════════════════════ -->
   <section id="tab-peajes" class="panel" role="tabpanel">
     <article class="card">
       <header class="card-head">
         <div>
-          <h2>Resumen estadístico por estación</h2>
-          <p class="card-sub">163 estaciones · clic en una fila para abrir el análisis detallado</p>
+          <h2>Resumen estadístico y operativo por estación</h2>
+          <p class="card-sub">163 estaciones · incluye peso de carga pesada y fuga (evasión + exentos Ley 787) · clic para analizar</p>
         </div>
         <div class="acciones acciones-inline">
           <input id="buscar-peaje" class="input" type="search" placeholder="Buscar peaje, municipio o proyecto…">
@@ -241,10 +347,31 @@
 
   <!-- ════════════════════════════ VALIDACIÓN ══════════════════════════════ -->
   <section id="tab-validacion" class="panel" role="tabpanel">
+    <article class="card" id="card-seguimiento-detalle">
+      <header class="card-head">
+        <div>
+          <h2>Seguimiento del último informe (Forecast vs. Actual)</h2>
+          <p class="card-sub" id="seg-sub">Auditoría de precisión del pronóstico emitido desde el corte anterior frente al nuevo cierre publicado por la ANI</p>
+        </div>
+        <div class="acciones acciones-inline">
+          <select id="filtro-seg" class="input">
+            <option value="mejores">25 estaciones más precisas</option>
+            <option value="desviaciones">25 mayores desviaciones</option>
+            <option value="todos">Todas las estaciones con cobro</option>
+          </select>
+        </div>
+      </header>
+      <div class="kpis" id="seg-kpis"></div>
+      <div id="seg-revisiones"></div>
+      <div class="tabla-scroll">
+        <table class="tabla tabla-responsive" id="tabla-seguimiento"></table>
+      </div>
+    </article>
+
     <article class="card">
       <header class="card-head">
         <div>
-          <h2>Entrenamiento y prueba</h2>
+          <h2>Entrenamiento y prueba fuera de muestra (10 años vs. 2024–2026)</h2>
           <p class="card-sub" id="val-sub"></p>
         </div>
       </header>
@@ -257,7 +384,7 @@
           <div id="chart-val-total" class="chart"></div>
         </div>
         <div>
-          <h3 class="mini-title">Error absoluto porcentual por año de prueba</h3>
+          <h3 class="mini-title">Sesgo porcentual por año de prueba</h3>
           <div id="chart-val-error" class="chart"></div>
         </div>
       </div>
@@ -266,8 +393,8 @@
     <article class="card">
       <header class="card-head">
         <div>
-          <h2>Comparación de modelos</h2>
-          <p class="card-sub">Todos los modelos se entrenan igual (mismos datos) y se evalúan contra el mismo período de prueba</p>
+          <h2>Comparación honesta de modelos candidatos</h2>
+          <p class="card-sub">Todos los modelos se entrenan con los mismos 120 meses (2014–2023) y se evalúan contra los mismos meses posteriores</p>
         </div>
       </header>
       <div class="tabla-x"><table class="tabla" id="tabla-modelos"></table></div>
@@ -278,7 +405,7 @@
       <header class="card-head">
         <div>
           <h2>Desempeño por estación en el período de prueba</h2>
-          <p class="card-sub">MAPE = error absoluto porcentual medio; menor es mejor</p>
+          <p class="card-sub">MAPE = error absoluto porcentual medio mensual; menor es mejor</p>
         </div>
         <div class="acciones acciones-inline">
           <select id="filtro-val" class="input">
@@ -296,8 +423,8 @@
     <article class="card">
       <header class="card-head">
         <div>
-          <h2>Calidad de los datos</h2>
-          <p class="card-sub">Diagnóstico de la serie histórica: cierres, estaciones sombra y meses sin reporte</p>
+          <h2>Calidad de los datos y trazabilidad OETR</h2>
+          <p class="card-sub">Diagnóstico de la serie histórica: seguimiento vigente, reversiones, peajes sombra, suspensiones y huecos</p>
         </div>
       </header>
       <div class="tabla-x" id="calidad-datos"></div>
@@ -306,29 +433,29 @@
 </main>
 
 <footer class="footer">
-  <p><strong>TollCast</strong> · Aplicación interactiva de estimación de recaudo. Fuente de datos: Agencia Nacional de Infraestructura (ANI), Operación Estadística de Tráfico y Recaudo modo carretero.</p>
-  <p class="footer-small">Los pronósticos son estimaciones estadísticas y no comprometen las proyecciones oficiales de la entidad. Cifras en pesos colombianos corrientes.</p>
+  <p><strong>TollCast</strong> · Plataforma interactiva de proyección econométrica y simulación de tráfico y recaudo. Fuente primaria: Agencia Nacional de Infraestructura (ANI), Operación Estadística de Tráfico y Recaudo modo carretero (OETR).</p>
+  <p class="footer-small">Escenario base con indexación tarifaria por IPC en enero de 6,6 %. Los pronósticos son estimaciones estadísticas y no comprometen las proyecciones presupuestales oficiales de la entidad.</p>
 </footer>
 
 <!-- Modal metodología -->
 <div class="modal" id="modal-ayuda" hidden>
   <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="modal-titulo">
     <header class="modal-head">
-      <h2 id="modal-titulo">Metodología</h2>
+      <h2 id="modal-titulo">Metodología econométrica (TollCast v2)</h2>
       <button class="btn-close" type="button" aria-label="Cerrar" data-close>×</button>
     </header>
     <div class="modal-body">
-      <h3>Datos</h3>
-      <p>Se usa el reporte mensual por estación de peaje de la ANI: 163 estaciones (peajes y estaciones de conteo), 152 meses entre enero de 2014 y agosto de 2026, con recaudo total, tráfico total y tarifas por categoría vehicular.</p>
-      <h3>Entrenamiento y prueba</h3>
-      <p>El modelo se entrena con los <strong>primeros 10 años</strong> (enero 2014 – diciembre 2023, 120 meses) y se prueba con los <strong>últimos 32 meses</strong> (enero 2024 – agosto 2026). El corte es ajustable en la pestaña de estimación.</p>
-      <h3>Modelo</h3>
-      <p>Para cada estación se ajusta una <strong>regresión log-lineal robusta</strong> (mínimos cuadrados reponderados de Huber) sobre el logaritmo del recaudo, con una tendencia temporal y 12 efectos estacionales mensuales. La forma logarítmica convierte la tendencia en una tasa de crecimiento y reduce el peso de los meses atípicos (paros, COVID, cierres).</p>
-      <p>Las estaciones con menos de 18 meses de datos usan un modelo estacional con crecimiento, y las estaciones cerradas o de conteo (recaudo cero) se proyectan en cero.</p>
-      <h3>Interpretación</h3>
-      <p>El pronóstico expresa el recaudo esperado en pesos corrientes. La banda del gráfico corresponde a ±1 error estándar del ajuste. El MAPE del período de prueba mide el error porcentual medio por mes.</p>
-      <h3>Limitaciones</h3>
-      <p>Cambios tarifarios discrecionales, nuevas concesiones, reversiones de peajes y choques macroeconómicos no se anticipan con la serie histórica. Los resultados son estimaciones estadísticas.</p>
+      <h3>1. Fuente de datos y enriquecimiento</h3>
+      <p>Se procesa automáticamente el último corte oficial de la OETR–ANI: <strong>163 estaciones</strong> (117 en seguimiento vigente), <strong>60 proyectos de concesión</strong> (34 activos) y <strong>153 meses</strong> (enero 2014 – septiembre 2026), integrando recaudo, tráfico liviano (Cat. I–II) vs. pesado (Cat. III–VII+), evasores, exentos Ley 787 y las notas explicativas oficiales de completitud y modificaciones.</p>
+      <h3>2. Modelo ganador: Estructural-local con corrección Duan-Huber</h3>
+      <p>Se evalúan ocho especificaciones bajo un backtest estricto (entrenamiento ene 2014 – dic 2023; prueba fuera de muestra ene 2024 – sep 2026). El modelo por defecto combina:</p>
+      <p>• <strong>Regresión log-lineal robusta (IRLS Huber) con tendencia local ponderada:</strong> utiliza toda la serie para estimar los 12 efectos estacionales y pondera exponencialmente los últimos 48 meses para capturar el régimen tarifario reciente, atenuando atípicos (COVID-19, paros).</p>
+      <p>• <strong>Corrección de sesgo de Duan's smearing ponderada por Huber:</strong> corrige la subestimación sistemática al retransformar de escala logarítmica a pesos.</p>
+      <p>• <strong>Componente estructural Tráfico × Tarifa + persistencia AR(1) e indexación IPC de enero:</strong> separa volumen vehicular y tarifa media implícita, aplicando en enero el escalón de indexación por IPC (<strong>6,6 %</strong> en el escenario base).</p>
+      <h3>3. Bandas P10 / P50 / P90 y simulador «What-if»</h3>
+      <p>Los escenarios <strong>P10 (pesimista)</strong>, <strong>P50 (base)</strong> y <strong>P90 (optimista)</strong> se calibran a partir de los cuantiles empíricos de los errores fuera de muestra de cada estación. El simulador permite sensibilizar IPC + spread tarifario, choques diferenciados en tráfico liviano/pesado y suspensión o reactivación de estaciones.</p>
+      <h3>4. Pesos corrientes vs. constantes</h3>
+      <p>El selector superior permite consultar toda la plataforma en pesos corrientes o en pesos constantes del último mes observado (deflactados con serie IPC Colombia y el supuesto de inflación prospectiva).</p>
     </div>
   </div>
 </div>
@@ -337,7 +464,7 @@
 <div class="modal modal-reporte" id="modal-reporte" hidden>
   <div class="modal-box modal-box-lg" role="dialog" aria-modal="true" aria-labelledby="rep-titulo">
     <header class="modal-head no-print">
-      <h2>Reporte de análisis</h2>
+      <h2 id="rep-titulo">Informe ejecutivo del peaje</h2>
       <div class="acciones acciones-inline">
         <button class="btn btn-primary" type="button" id="btn-imprimir">Imprimir / PDF</button>
         <button class="btn btn-ghost" type="button" id="btn-descargar-rep">Descargar HTML</button>

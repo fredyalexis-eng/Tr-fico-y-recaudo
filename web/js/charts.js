@@ -1,8 +1,9 @@
-/* Gráficos SVG sin dependencias externas */
+/* Gráficos SVG sin dependencias externas — TollCast v2 */
 
 import { moneyShort, money, numShort, pct, etiquetaCorta, mesCorto } from './format.js';
 
 const NS = 'http://www.w3.org/2000/svg';
+
 /** Paleta activa; se refresca desde las variables CSS para respetar el tema. */
 function leerTema() {
   const cs = getComputedStyle(document.documentElement);
@@ -10,7 +11,7 @@ function leerTema() {
   return {
     real: v('--chart-real', '#1f5f8b'),
     proy: v('--chart-proy', '#e08d1b'),
-    banda: v('--chart-band', 'rgba(224,141,27,.16)'),
+    banda: v('--chart-band', 'rgba(224,141,27,.17)'),
     grid: v('--chart-grid', '#e5e9ef'),
     axis: v('--chart-axis', '#6b7785'),
     text: v('--chart-ink', '#22303d'),
@@ -77,17 +78,11 @@ function niceScale(min, max, ticks = 5) {
 /* ─────────────────────────── gráfico de líneas ───────────────────────────── */
 
 /**
- * Serie real + pronóstico (con banda de incertidumbre).
- * data: { real: number[], proy: number[], desde, banda: number[] }
- */
-/**
- * Gráfico de líneas: serie observada + pronóstico.
- * `real` debe venir YA recortada al tramo visible; `proy` continúa justo después.
- * `desde` es el índice absoluto (mes global) del primer elemento de `real` y se
- * usa para rotular el eje X y para alinear las series auxiliares (`tendencia`).
+ * Gráfico de líneas: serie observada + pronóstico (P50) + abanico probabilístico P10–P90.
+ * `real` debe venir YA recortada al tramo visible; `proy` continúa justo después (o se superpone).
  */
 export function graficoSerie(host, {
-  real, proy = null, banda = null, desde = 0, alto = 300,
+  real, proy = null, banda = null, p10 = null, p90 = null, desde = 0, alto = 300,
   etiquetaY = (v) => moneyShort(v), marcas = [], tendencia = null, superpuesto = false,
 }) {
   refrescarTema();
@@ -96,9 +91,16 @@ export function graficoSerie(host, {
   const n = real.length + (superpuesto ? 0 : (proy?.length ?? 0));
   if (!n) return;
 
-  const todos = [...real.filter((v) => v != null), ...(proy ?? []).filter((v) => v != null),
-    ...(banda ?? []).filter((v) => v != null)];
-  const { min, max, paso } = niceScale(Math.min(0, ...todos), Math.max(...todos));
+  const bandaSup = p90 ?? banda;
+  const bandaInf = p10 ?? (banda && proy ? banda.map((b, k) => (b != null ? Math.max(0, 2 * (proy[k] ?? 0) - b) : null)) : null);
+
+  const todos = [
+    ...real.filter((v) => v != null),
+    ...(proy ?? []).filter((v) => v != null),
+    ...(bandaSup ?? []).filter((v) => v != null),
+    ...(bandaInf ?? []).filter((v) => v != null),
+  ];
+  const { min, max, paso } = niceScale(Math.min(0, ...todos), Math.max(1, ...todos));
   const etiquetasY = [];
   for (let v = min; v <= max + paso / 2; v += paso) etiquetasY.push(etiquetaY(v));
   const m = { t: 18, r: 16, b: 34, l: margenIzq(etiquetasY) };
@@ -116,7 +118,7 @@ export function graficoSerie(host, {
     text(svg, m.l - 8, y(v) + 4, etiquetasY[k++] ?? etiquetaY(v), { anchor: 'end' });
   }
 
-  // eje X: una etiqueta cada N años, alineada con el inicio de cada año
+  // eje X: una etiqueta cada N años, alineada con enero de cada año
   const nEtiquetas = Math.max(3, Math.min(11, Math.floor(w / 64)));
   const anioPaso = Math.max(1, Math.ceil(Math.ceil(n / 12) / nEtiquetas));
   for (let i = 0; i < n; i++) {
@@ -127,7 +129,7 @@ export function graficoSerie(host, {
     text(svg, x(i), m.t + h + 18, `${anio}`, { size: 10.5 });
   }
 
-  // separador entrenamiento / prueba
+  // separador observado / pronóstico
   if (proy?.length && !superpuesto) {
     const xs = x(real.length - 0.5);
     el('line', { x1: xs, x2: xs, y1: m.t, y2: m.t + h, stroke: COL.proy, 'stroke-width': 1.5, 'stroke-dasharray': '4 4' }, svg);
@@ -139,17 +141,34 @@ export function graficoSerie(host, {
     if (mk.label) text(svg, x(i), m.t - 4, mk.label, { size: 9.5, fill: mk.color ?? COL.danger });
   });
 
-  // banda de incertidumbre
-  if (banda?.length) {
-    const pts = [];
-    banda.forEach((v, k) => { if (v != null) pts.push([x(real.length + k), y(v)]); });
-    for (let k = banda.length - 1; k >= 0; k--) {
-      if (banda[k] != null) pts.push([x(real.length + k), y(Math.max(min, 2 * (proy?.[k] ?? 0) - banda[k]))]);
+  // abanico probabilístico P10 – P90
+  if (!superpuesto && bandaSup?.length && bandaInf?.length) {
+    const supPts = [];
+    const infPts = [];
+    const lastIdx = real.map((v, i) => (v != null ? i : -1)).filter((i) => i >= 0).at(-1);
+    if (lastIdx != null && real[lastIdx] != null) {
+      supPts.push([x(lastIdx), y(real[lastIdx])]);
+      infPts.push([x(lastIdx), y(real[lastIdx])]);
     }
-    if (pts.length > 2) {
+    bandaSup.forEach((v, idxK) => {
+      if (v != null && bandaInf[idxK] != null) {
+        supPts.push([x(real.length + idxK), y(v)]);
+        infPts.push([x(real.length + idxK), y(Math.max(min, bandaInf[idxK]))]);
+      }
+    });
+    if (supPts.length > 1) {
+      const poly = [...supPts, ...infPts.slice().reverse()];
       el('path', {
-        d: `M${pts.map((p) => p.join(',')).join('L')}Z`,
+        d: `M${poly.map((p) => p.join(',')).join('L')}Z`,
         fill: COL.banda, stroke: 'none',
+      }, svg);
+      el('path', {
+        d: `M${supPts.map((p) => p.join(',')).join('L')}`,
+        fill: 'none', stroke: COL.proy, 'stroke-width': 1, 'stroke-dasharray': '2 3', opacity: 0.55,
+      }, svg);
+      el('path', {
+        d: `M${infPts.map((p) => p.join(',')).join('L')}`,
+        fill: 'none', stroke: COL.proy, 'stroke-width': 1, 'stroke-dasharray': '2 3', opacity: 0.55,
       }, svg);
     }
   }
@@ -168,23 +187,24 @@ export function graficoSerie(host, {
     el('path', { d: `M${realPts.map((p) => p.join(',')).join('L')}`, fill: 'none', stroke: COL.real, 'stroke-width': 2, 'stroke-linejoin': 'round' }, svg);
   }
 
-  // línea de pronóstico (continúa la serie o se superpone a ella)
+  // línea de pronóstico P50
   if (proy?.length) {
     const pts = [];
     if (!superpuesto && real.length) {
-      const lastReal = [...real].reverse().find((v) => v != null);
       const lastIdx = real.map((v, i) => (v != null ? i : -1)).filter((i) => i >= 0).at(-1);
-      if (lastReal != null) pts.push([x(lastIdx), y(lastReal)]);
+      if (lastIdx != null && real[lastIdx] != null) pts.push([x(lastIdx), y(real[lastIdx])]);
     }
-    proy.forEach((v, k) => {
+    proy.forEach((v, idxK) => {
       if (v == null) return;
-      const idx = superpuesto ? k : real.length + k;
+      const idx = superpuesto ? idxK : real.length + idxK;
       pts.push([x(idx), y(v)]);
     });
-    el('path', {
-      d: `M${pts.map((p) => p.join(',')).join('L')}`,
-      fill: 'none', stroke: COL.proy, 'stroke-width': 2.2, 'stroke-dasharray': '6 4', 'stroke-linejoin': 'round',
-    }, svg);
+    if (pts.length > 1) {
+      el('path', {
+        d: `M${pts.map((p) => p.join(',')).join('L')}`,
+        fill: 'none', stroke: COL.proy, 'stroke-width': 2.2, 'stroke-dasharray': '6 4', 'stroke-linejoin': 'round',
+      }, svg);
+    }
     if (!superpuesto && pts.length) {
       const last = pts.at(-1);
       el('circle', { cx: last[0], cy: last[1], r: 3.6, fill: COL.proy }, svg);
@@ -218,8 +238,11 @@ export function graficoSerie(host, {
     i = Math.max(0, Math.min(n - 1, i));
     const abs = desde + i;
     const esProy = !superpuesto && i >= real.length;
-    const v = esProy ? proy[i - real.length] : real[i];
+    const kProy = i - real.length;
+    const v = esProy ? proy[kProy] : real[i];
     const vProy = superpuesto && proy?.[i] != null ? proy[i] : null;
+    const vP10 = esProy && bandaInf?.[kProy] != null ? bandaInf[kProy] : null;
+    const vP90 = esProy && bandaSup?.[kProy] != null ? bandaSup[kProy] : null;
     focus.setAttribute('x1', x(i));
     focus.setAttribute('x2', x(i));
     focus.setAttribute('opacity', 0.55);
@@ -227,10 +250,13 @@ export function graficoSerie(host, {
     dot.setAttribute('cy', y(v ?? min));
     dot.setAttribute('fill', esProy ? COL.proy : COL.real);
     dot.setAttribute('opacity', v == null ? 0 : 1);
-    tip.innerHTML = `<strong>${etiquetaCorta(abs)}</strong><br>${v == null ? 'Sin dato' : money(v)}${esProy ? '<br><em>Pronóstico</em>' : ''}${vProy != null ? `<br><em>Estimado:</em> ${money(vProy)}` : ''}`;
+    tip.innerHTML = `<strong>${etiquetaCorta(abs)}</strong><br>${v == null ? 'Sin dato' : money(v)}` +
+      `${esProy ? '<br><em>Escenario base (P50)</em>' : ''}` +
+      `${vP10 != null && vP90 != null ? `<br><span style="opacity:.85">P10–P90: ${moneyShort(vP10)} – ${moneyShort(vP90)}</span>` : ''}` +
+      `${vProy != null ? `<br><em>Estimado:</em> ${money(vProy)}` : ''}`;
     tip.style.opacity = 1;
     const relX = (x(i) / ancho) * 100;
-    tip.style.left = `${Math.min(78, Math.max(2, relX))}%`;
+    tip.style.left = `${Math.min(76, Math.max(2, relX))}%`;
   });
   svg.addEventListener('mouseleave', () => {
     tip.style.opacity = 0;
@@ -295,7 +321,7 @@ export function barras(host, { valores, etiquetas, alto = 220, formato = moneySh
     }, svg);
     bar.setAttribute('opacity', 0.9);
     const t = el('title', {}, bar);
-    t.textContent = `${etiquetas[i]}: ${money(v)}`;
+    t.textContent = `${etiquetas[i]}: ${formato === moneyShort ? money(v) : formato(v)}`;
     if (valores.length <= 16) text(svg, m.l + i * bw + bw / 2, m.t + h + 16, etiquetas[i], { size: 10 });
   });
 }
@@ -328,7 +354,7 @@ export function barrasMensuales(host, { valores, alto = 200, formato = moneyShor
       height: Math.max(1, Math.abs(y0 - yy)), fill: COL.accent, rx: 3, opacity: 0.85,
     }, svg);
     const t = el('title', {}, r);
-    t.textContent = `${mesCorto(i)}: ${money(v)}`;
+    t.textContent = `${mesCorto(i)}: ${formato(v)}`;
     text(svg, m.l + i * bw + bw / 2, m.t + h + 16, mesCorto(i), { size: 9.5 });
   });
 }
